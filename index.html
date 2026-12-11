@@ -92,6 +92,11 @@ input.t:focus{outline:0;border-color:var(--brand)}
 .note{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:12px;font-size:15px;margin-top:4px;background:#fff}
 .steps{margin:0;padding-left:20px;line-height:1.7}
 .muted{color:var(--mut)}
+.sync{margin-top:10px;font-size:13.5px;color:var(--mut);border-radius:9px;padding:8px 10px;background:#F1F4F5}
+.sync.ok{background:var(--ok-l);color:#14663A}.sync.warn{background:var(--warn-l);color:#8A5300}.sync.bad{background:var(--bad-l);color:var(--bad)}.sync.busy{background:var(--blue-l);color:var(--blue)}
+.minor{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;margin-top:22px}
+.minor button{background:none;border:0;color:var(--mut);font-size:13.5px;text-decoration:underline;padding:6px}
+.minor button#dellist{color:var(--bad)}
 .logo{display:grid;place-items:center;width:64px;height:64px;border-radius:16px;background:var(--ink);color:#40C1AC;font-size:34px;margin:10px auto 12px}
 </style>
 </head>
@@ -136,11 +141,97 @@ function invTime(t) { if (!t) return ""; const d = new Date(t); return isNaN(d) 
 function invDate(t) { if (!t) return ""; const d = new Date(t); return isNaN(d) ? "" : d.toLocaleDateString("de-DE") + " " + invTime(t); }
 function invEsc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
+"use strict";
+/* Kleiner GitHub-Zugriff für Handy-App und Zentrale (Dateien in einem privaten Daten-Repository lesen/schreiben).
+   Ablage:  inventuren/<Inventur>/auftraege/<person>.json   – schreibt die Zentrale, liest das Handy
+            inventuren/<Inventur>/zaehlungen/<person>.json  – schreibt das Handy, liest die Zentrale        */
+const GH_API = "https://api.github.com";
+function ghB64(str) {
+  const u8 = new TextEncoder().encode(str); let bin = "";
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function ghUnB64(b64) {
+  const bin = atob(String(b64).replace(/\s/g, "")), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(u8);
+}
+function ghSlug(name) {
+  const s = String(name || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  return s || "person";
+}
+function ghHash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "." + str.length.toString(36); }
+const ghPaths = {
+  job: (inv, slug) => `inventuren/${inv}/auftraege/${slug}.json`,
+  res: (inv, slug) => `inventuren/${inv}/zaehlungen/${slug}.json`,
+  resDir: inv => `inventuren/${inv}/zaehlungen`,
+};
+class GHError extends Error {
+  constructor(msg, status, extra) { super(msg); this.status = status; Object.assign(this, extra || {}); }
+  get conflict() { return this.status === 409 || this.status === 422; }
+  get offline() { return this.status === 0; }
+}
+function ghClient(cfg) {
+  const base = (cfg.api || GH_API).replace(/\/+$/, ""), repo = String(cfg.repo || "").trim();
+  const enc = p => p.split("/").map(encodeURIComponent).join("/");
+  async function req(method, path, body, accept) {
+    let r;
+    try {
+      r = await fetch(base + path, { method, cache: "no-store", headers: Object.assign({ "Accept": accept || "application/vnd.github+json", "Authorization": "Bearer " + cfg.token, "X-GitHub-Api-Version": "2022-11-28" }, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined });
+    } catch (e) { throw new GHError("Keine Internetverbindung zu GitHub.", 0); }
+    if (r.ok) return r;
+    let d = {}; try { d = await r.json(); } catch (e) { }
+    const msg = String(d.message || "");
+    if (r.status === 401) throw new GHError("Der Zugangsschlüssel ist ungültig oder abgelaufen.", 401);
+    if ((r.status === 403 || r.status === 429) && (r.headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(msg))) {
+      const wait = +r.headers.get("retry-after") || Math.max(60, (+r.headers.get("x-ratelimit-reset") || 0) - Date.now() / 1000);
+      throw new GHError("GitHub bremst gerade (zu viele Anfragen) – es geht gleich automatisch weiter.", 429, { wait: Math.min(wait, 900) });
+    }
+    if (r.status === 403) throw new GHError("Keine Berechtigung – beim Zugangsschlüssel fehlt „Contents: Read and write“ für dieses Repository.", 403);
+    if (r.status === 404) throw new GHError("Nicht gefunden", 404);
+    if (r.status >= 500) throw new GHError("GitHub ist gerade nicht erreichbar – es wird automatisch erneut versucht.", r.status);
+    throw new GHError(msg || "GitHub-Fehler " + r.status, r.status);
+  }
+  return {
+    repo,
+    /** Repository prüfen: gibt {private, name} zurück */
+    async info() {
+      try { const d = await (await req("GET", `/repos/${repo}`)).json(); return { private: !!d.private, name: d.full_name || repo }; }
+      catch (e) { if (e.status === 404) throw new GHError(`Repository „${repo}“ nicht gefunden – Name prüfen, und ob der Schlüssel Zugriff darauf hat.`, 404); throw e; }
+    },
+    /** Datei lesen → {text, sha} oder null, wenn es sie nicht gibt */
+    async get(path) {
+      let d;
+      try { d = await (await req("GET", `/repos/${repo}/contents/${enc(path)}?t=${Date.now()}`)).json(); }
+      catch (e) { if (e.status === 404) return null; throw e; }
+      if (Array.isArray(d)) throw new GHError("Ordner statt Datei: " + path, 400);
+      if (d.encoding === "base64" && d.content != null && (d.content || !d.size)) return { text: ghUnB64(d.content), sha: d.sha };
+      // große Dateien (> 1 MB) kommen ohne Inhalt – dann über die Blob-Schnittstelle
+      const b = await (await req("GET", `/repos/${repo}/git/blobs/${d.sha}`)).json();
+      return { text: ghUnB64(b.content), sha: d.sha };
+    },
+    /** Ordner auflisten → [{name, path, sha}] ([] wenn es ihn noch nicht gibt) */
+    async list(path) {
+      try { const d = await (await req("GET", `/repos/${repo}/contents/${enc(path)}?t=${Date.now()}`)).json(); return Array.isArray(d) ? d.filter(x => x.type === "file").map(x => ({ name: x.name, path: x.path, sha: x.sha })) : []; }
+      catch (e) { if (e.status === 404) return []; throw e; }
+    },
+    /** Datei schreiben. sha = bisherige Version (null bei neuer Datei). Gibt die neue sha zurück.
+        Hat sich die Datei inzwischen geändert, kommt ein Fehler mit .conflict = true */
+    async put(path, text, sha, message) {
+      const body = { message: message || "Inventur", content: ghB64(text) };
+      if (sha) body.sha = sha;
+      try { const d = await (await req("PUT", `/repos/${repo}/contents/${enc(path)}`, body)).json(); return d.content.sha; }
+      catch (e) { if (e.status === 409 || e.status === 422) throw new GHError("Datei wurde zwischenzeitlich geändert", 409); throw e; }
+    },
+  };
+}
+
 /* ======================================================================
-   Inventur-App fürs Handy – läuft komplett auf dem Handy, auch offline.
-   Die Zählliste kommt als Link (#d=…) oder Datei; das Ergebnis geht als Datei
-   über das Teilen-Menü (WhatsApp, Mail …) an die Inventurleitung.
-   Es werden keine Daten an einen Server gesendet.
+   Inventur-App fürs Handy (iPhone + Android) – läuft im Browser, auch offline.
+   Der Link aus der Zentrale (#g=…) enthält: Daten-Repository, Zugangsschlüssel, Inventur, Person.
+   Die App holt sich damit den Zählauftrag von GitHub und lädt die Zählungen automatisch
+   (höchstens etwa einmal pro Minute) wieder hoch. Ohne Empfang wird gesammelt und später gesendet.
    ====================================================================== */
 const $ = s => document.querySelector(s);
 const store = {
@@ -148,69 +239,161 @@ const store = {
   set(k, v) { try { localStorage.setItem("invapp." + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
   del(k) { try { localStorage.removeItem("invapp." + k); } catch (e) { } },
 };
-const S = { lists: store.get("lists", []), cur: null, list: null, ev: [], free: [], calc: new Map(), view: { v: "home" }, filter: "all", q: "" };
+const UP_EVERY = 60e3, JOB_EVERY = 120e3;          // GitHub erlaubt nur begrenzt viele Schreibvorgänge pro Stunde
+const S = { lists: store.get("lists", []).filter(l => l.gh), cur: null, list: null, ev: [], free: [], calc: new Map(), view: { v: "home" }, filter: "all", q: "",
+  busy: false, lastUp: 0, lastJob: 0, wait: 0, err: "" };
 const dev = store.get("dev", "") || Math.random().toString(36).slice(2, 10); store.set("dev", dev);
 const uid = () => dev + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
-function toast(t) { document.querySelectorAll(".toast").forEach(x => x.remove()); const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.append(el); setTimeout(() => el.remove(), 1600); }
+function toast(t) { document.querySelectorAll(".toast").forEach(x => x.remove()); const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.append(el); setTimeout(() => el.remove(), 1800); }
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
 if ("serviceWorker" in navigator && (location.protocol === "https:" || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register("sw.js").catch(() => { });
 
-/* ---------- Listen laden ---------- */
-const b64u = { dec(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; } };
-async function inflate(u8) {
-  if (typeof DecompressionStream === "undefined") throw new Error("Dieses Handy ist zu alt für den Link. Bitte die Datei öffnen oder das System aktualisieren.");
-  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new TextDecoder().decode(await new Response(s).arrayBuffer());
-}
-function validPayload(p) { return p && p.t === "inventur-auftrag" && p.inv && p.person && Array.isArray(p.items); }
-function listId(p) { return (p.inv + "_" + p.person).replace(/[^\w-]+/g, "_"); }
-function addList(p) {
-  if (!validPayload(p)) throw new Error("Das ist keine Zählliste der Inventur-Zentrale.");
-  const id = listId(p), old = S.lists.find(l => l.id === id);
-  if (!store.set("list." + id, p)) throw new Error("Speicher voll – bitte alte Listen löschen.");
-  const meta = { id, name: p.name, person: p.person, n: p.items.length, loaded: new Date().toISOString(), sent: old ? old.sent : null };
-  S.lists = S.lists.filter(l => l.id !== id).concat(meta); store.set("lists", S.lists);
-  return { id, updated: !!old };
-}
-async function fromHash() {
-  const m = /[#&]d=([A-Za-z0-9_-]+)/.exec(location.hash);
+/* ---------- Listen ---------- */
+const meta = id => S.lists.find(l => l.id === id);
+const saveLists = () => store.set("lists", S.lists);
+const cli = m => ghClient({ api: m.gh.a, repo: m.gh.r, token: m.gh.t });
+function validJob(p) { return p && p.t === "inventur-auftrag" && p.inv && p.person && Array.isArray(p.items); }
+function readLink() {
+  const m = /[#&]g=([A-Za-z0-9_-]+)/.exec(location.hash);
   if (!m) return null;
-  history.replaceState(null, "", location.pathname + location.search);
-  const p = JSON.parse(await inflate(b64u.dec(m[1])));
-  return addList(p);
+  history.replaceState(null, "", location.pathname + location.search);      // Schlüssel nicht in der Adresszeile stehen lassen
+  let g; try { g = JSON.parse(ghUnB64(m[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) { throw new Error("Der Link ist unvollständig – bitte den ganzen Link noch einmal öffnen."); }
+  if (!g || !g.r || !g.t || !g.i || !g.p) throw new Error("Der Link ist unvollständig – bitte den ganzen Link noch einmal öffnen.");
+  const id = (g.i + "_" + g.p).replace(/[^\w-]+/g, "_");
+  let mt = meta(id);
+  if (!mt) { mt = { id, name: "Inventur", person: g.p, n: 0, gh: g }; S.lists.push(mt); }
+  else mt.gh = g;                                                          // neuer Schlüssel o. Ä. – Zählungen bleiben
+  saveLists();
+  return mt;
 }
-async function fromFile(file) {
-  const txt = await file.text();
-  let p; try { p = JSON.parse(txt); } catch (e) { throw new Error("Datei ist keine Zählliste (.json)."); }
-  return addList(p);
+/** Auftrag von GitHub holen (true = geändert) */
+async function pullJob(mt) {
+  const r = await cli(mt).get(ghPaths.job(mt.gh.i, mt.gh.p));
+  S.lastJob = Date.now();
+  if (!r) { if (!store.get("list." + mt.id, null)) throw new Error("Für diesen Link gibt es (noch) keinen Zählauftrag. Bitte bei der Inventurleitung melden."); mt.gone = true; saveLists(); return true; }
+  if (r.sha === mt.jobSha && store.get("list." + mt.id, null)) return false;
+  const p = JSON.parse(r.text);
+  if (p.removed) { mt.gone = true; mt.jobSha = r.sha; saveLists(); return true; }
+  if (!validJob(p)) throw new Error("Der Zählauftrag ist beschädigt.");
+  if (!store.set("list." + mt.id, p)) throw new Error("Speicher voll – bitte alte Listen löschen.");
+  Object.assign(mt, { name: p.name, person: p.person, n: p.items.length, jobSha: r.sha, gone: false, closed: !!p.closed });
+  saveLists();
+  if (S.cur === mt.id) { S.list = p; recompute(); }
+  return true;
 }
 function openList(id) {
   S.cur = id; S.list = store.get("list." + id, null); S.ev = store.get("ev." + id, []); S.free = store.get("free." + id, []);
-  if (!S.list) { S.lists = S.lists.filter(l => l.id !== id); store.set("lists", S.lists); return false; }
+  if (!S.list) { S.cur = null; return false; }
   recompute(); return true;
 }
-function saveCounts() { const ok = store.set("ev." + S.cur, S.ev) && store.set("free." + S.cur, S.free); if (!ok) alert("Achtung: Speicher voll – bitte sofort „Ergebnis senden“!"); }
+function saveCounts() { const ok = store.set("ev." + S.cur, S.ev) && store.set("free." + S.cur, S.free); if (!ok) alert("Achtung: Speicher des Handys voll!"); }
 function recompute() { S.calc = invCompute(S.ev); }
+
+/* ---------- Übertragen ---------- */
+function resultOf(mt, ev, free) {
+  const L = store.get("list." + mt.id, { items: [], whs: [] }), calc = invCompute(ev);
+  const whRefOf = id => ((L.whs || []).find(w => w.id === id) || {}).ref || "";
+  return { t: "inventur-ergebnis", v: 2, inv: mt.gh.i, name: L.name, person: L.person || mt.person, slug: mt.gh.p, device: dev,
+    counted: L.items.filter(i => calc.has(i.k)).length, total: L.items.length,
+    events: ev.map(e => ({ c: e.c, k: e.k, b: e.b, m: e.m, q: e.q, r: e.r, n: e.n, at: e.at })),
+    free: free.map(f => ({ c: f.c, name: f.name, ref: f.ref, wh: f.wh, lager: whRefOf(f.wh), b: f.b, q: f.q, n: f.n, at: f.at })) };
+}
+const bodyHash = mt => ghHash(JSON.stringify(resultOf(mt, store.get("ev." + mt.id, []), store.get("free." + mt.id, []))));
+const pending = mt => mt && (store.get("ev." + mt.id, []).length || store.get("free." + mt.id, []).length) ? bodyHash(mt) !== mt.upHash : false;
+function pendingCount(mt) {
+  if (!pending(mt)) return 0;
+  const t = mt.upAt || "", ev = store.get("ev." + mt.id, []), fr = store.get("free." + mt.id, []);
+  return Math.max(1, ev.filter(e => !t || (e.at || "") > t).length + fr.filter(f => !t || (f.at || "") > t).length);
+}
+/** Zählungen von GitHub (z. B. von einem anderen Handy derselben Person) übernehmen */
+function mergeRemote(mt, d) {
+  if (!d || !Array.isArray(d.events)) return 0;
+  const ev = store.get("ev." + mt.id, []), free = store.get("free." + mt.id, []);
+  const have = new Set(ev.map(e => e.c)), haveF = new Set(free.map(f => f.c));
+  let n = 0;
+  for (const e of d.events) if (e.c && !have.has(e.c)) { ev.push({ c: e.c, k: e.k, b: e.b || "", m: e.m, q: e.q, r: e.r, n: e.n || "", by: mt.person, t: e.at, at: e.at }); have.add(e.c); n++; }
+  for (const f of d.free || []) if (f.c && !haveF.has(f.c)) { free.push({ c: f.c, name: f.name, ref: f.ref, wh: f.wh, b: f.b, q: f.q, n: f.n, at: f.at }); haveF.add(f.c); n++; }
+  if (n) { ev.sort((a, b) => (a.at || "").localeCompare(b.at || "")); store.set("ev." + mt.id, ev); store.set("free." + mt.id, free); if (S.cur === mt.id) { S.ev = ev; S.free = free; recompute(); } }
+  return n;
+}
+async function pullOwn(mt) {
+  const r = await cli(mt).get(ghPaths.res(mt.gh.i, mt.gh.p));
+  if (!r) { mt.sha = null; mt.shaKnown = true; saveLists(); return 0; }
+  let d = null; try { d = JSON.parse(r.text); } catch (e) { }
+  const n = mergeRemote(mt, d);
+  mt.sha = r.sha; mt.shaKnown = true;
+  // nichts, was nur auf diesem Handy liegt? Dann gilt der Stand als übertragen
+  const rc = new Set((d && d.events || []).map(e => e.c)), rf = new Set((d && d.free || []).map(f => f.c));
+  if (d && store.get("ev." + mt.id, []).every(e => rc.has(e.c)) && store.get("free." + mt.id, []).every(f => rf.has(f.c)) && !mt.upHash) { mt.upHash = bodyHash(mt); mt.upAt = d.sent || ""; }
+  saveLists(); return n;
+}
+async function pushOwn(mt) {
+  const c = cli(mt), path = ghPaths.res(mt.gh.i, mt.gh.p);
+  if (!mt.shaKnown) await pullOwn(mt);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const body = resultOf(mt, store.get("ev." + mt.id, []), store.get("free." + mt.id, [])), h = ghHash(JSON.stringify(body));
+    body.sent = new Date().toISOString();
+    try {
+      mt.sha = await c.put(path, JSON.stringify(body), mt.sha, `Zählung ${body.person}: ${body.counted}/${body.total}`);
+      mt.upHash = h; mt.upAt = body.sent; saveLists(); return true;
+    } catch (e) {
+      if (!e.conflict) throw e;
+      await pullOwn(mt);                                   // jemand anderes (2. Handy) hat geschrieben → zusammenführen und erneut
+    }
+  }
+  throw new Error("Übertragung kollidiert immer wieder – bitte gleich noch einmal versuchen.");
+}
+/** Alles Nötige synchronisieren. force = sofort (Knopf), sonst höchstens einmal pro Minute */
+async function sync(force) {
+  if (S.busy || !navigator.onLine && !force) return;
+  const now = Date.now();
+  if (S.wait > now && !force) return;
+  S.busy = true; let changed = false;
+  try {
+    for (const mt of S.lists) {
+      if (pending(mt) && (force || now - S.lastUp >= UP_EVERY)) { S.lastUp = Date.now(); await pushOwn(mt); changed = true; }
+    }
+    const mt = S.cur && meta(S.cur);
+    if (mt && (force || now - S.lastJob >= JOB_EVERY)) changed = (await pullJob(mt)) || changed;
+    S.err = ""; S.wait = 0;
+  } catch (e) {
+    S.err = e.offline ? "" : e.message; if (e.wait) S.wait = Date.now() + e.wait * 1000;
+    S.offline = !!e.offline; changed = true;
+  } finally { S.busy = false; }
+  if (!S.err) S.offline = false;
+  if (changed) softRender();
+}
+function changed() { setTimeout(() => sync(false), 300); }
+setInterval(() => sync(false), 15e3);
+window.addEventListener("online", () => sync(true));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (S.lists.some(pending)) sync(true); } else sync(false); });
 
 /* ---------- Anzeige ---------- */
 function go(v) { history.pushState(v, ""); S.view = v; window.scrollTo(0, 0); render(); }
 window.addEventListener("popstate", e => { closeSheet(); S.view = e.state || { v: "home" }; render(); });
+function softRender() { if ($(".sheet-bg")) return; const y = window.scrollY, f = document.activeElement && document.activeElement.id; render(); window.scrollTo(0, y); if (f === "q" && $("#q")) { const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
 const whName = id => { const w = (S.list?.whs || []).find(w => w.id === id); return w ? (w.label || w.ref) : ""; };
 const whRef = id => { const w = (S.list?.whs || []).find(w => w.id === id); return w ? w.ref : ""; };
 const rcSet = () => new Set(S.list?.rc || []);
 function stateOf(it) {
-  const c = S.calc.get(it.k), rc = rcSet().has(it.k);
+  const c = S.calc.get(it.k), rc = rcSet().has(it.k) && !(c && c.round2);
   if (!c) return { cls: rc ? "rc" : "", c, rc };
   const diff = !S.list.blind && it.soll != null && Math.abs(invRound(c.ist - it.soll)) > 1e-9;
-  return { cls: diff ? "diff" : "ok", c, rc };
+  return { cls: rc ? "rc" : diff ? "diff" : "ok", c, rc };
 }
-function progress() { const n = S.list.items.length, d = S.list.items.filter(i => S.calc.has(i.k)).length; return { n, d, p: n ? Math.round(d / n * 100) : 0 }; }
-function unsent() { const meta = S.lists.find(l => l.id === S.cur); const t = meta && meta.sent; return S.ev.filter(e => !t || (e.at || "") > t).length + S.free.filter(f => !t || f.at > t).length; }
-
+function progress() { const n = S.list.items.length, d = S.list.items.filter(i => S.calc.has(i.k) && !stateOf(i).rc).length; return { n, d, p: n ? Math.round(d / n * 100) : 0 }; }
+function syncLine(mt) {
+  const n = pendingCount(mt);
+  if (S.busy && n) return `<div class="sync busy">⏳ Wird übertragen …</div>`;
+  if (S.err) return `<div class="sync bad">⚠ ${invEsc(S.err)}${n ? ` · ${n} Zählung${n === 1 ? "" : "en"} warten` : ""}</div>`;
+  if (n && (S.offline || !navigator.onLine)) return `<div class="sync warn">📴 Kein Empfang – ${n} Zählung${n === 1 ? "" : "en"} sicher gespeichert, wird automatisch gesendet</div>`;
+  if (n) return `<div class="sync warn">⏳ ${n} Zählung${n === 1 ? "" : "en"} – wird in Kürze automatisch gesendet</div>`;
+  if (mt.upAt) return `<div class="sync ok">✓ Alles übertragen · ${invTime(mt.upAt)}</div>`;
+  return `<div class="sync">Zählungen werden automatisch an die Inventurleitung übertragen.</div>`;
+}
 function render() {
   const app = $("#app");
-  const v = S.view;
-  if (v.v === "list" && (!S.list || S.cur !== v.id) && !openList(v.id)) S.view = { v: "home" };
+  if (S.view.v === "list" && (!S.list || S.cur !== S.view.id) && !openList(S.view.id)) S.view = { v: "home" };
   const title = S.view.v === "list" ? S.list.name : "Inventur";
   app.innerHTML = `<div class="top">${S.view.v !== "home" ? '<button class="back" id="back" aria-label="Zurück">‹</button>' : ""}<h1>${invEsc(title)}</h1>${S.view.v === "list" ? `<span class="pill">${invEsc(S.list.person)}</span>` : ""}</div><main id="main"></main>`;
   if ($("#back")) $("#back").onclick = () => history.back();
@@ -219,49 +402,50 @@ function render() {
 function renderHome() {
   const m = $("#main");
   m.innerHTML = `${S.lists.length ? "" : `<div class="logo">✓</div><h2 style="text-align:center;margin:0 0 6px">Inventur-App</h2>
-      <p class="hint" style="text-align:center;margin:0 0 18px">Öffne den Link aus deiner E-Mail oder WhatsApp – dann erscheint hier deine Zählliste.</p>`}
+      <p class="hint" style="text-align:center;margin:0 0 18px">Öffne den Link aus deiner WhatsApp oder E-Mail – dann erscheint hier deine Zählliste.</p>`}
     <div id="msg"></div>
-    ${S.lists.map(l => { const ev = store.get("ev." + l.id, []), calc = invCompute(ev), p = store.get("list." + l.id, { items: [] }), d = p.items.filter(i => calc.has(i.k)).length, pc = p.items.length ? Math.round(d / p.items.length * 100) : 0;
-      return `<button class="tile" data-open="${invEsc(l.id)}"><div class="tt"><b>${invEsc(l.name)}</b><small>${invEsc(l.person)} · ${d} von ${p.items.length} gezählt${l.sent ? " · gesendet " + invTime(l.sent) : ""}</small><div class="bar"><i style="width:${pc}%"></i></div></div><span class="pct">${pc}%</span></button>`; }).join("")}
-    <label class="big sec" style="margin-top:14px">📄 Liste aus Datei öffnen<input type="file" id="file" accept=".json,.inventur,application/json" hidden></label>
-    ${S.lists.length ? "" : `<div class="card" style="margin-top:16px"><b>So geht's</b><ol class="steps hint"><li>Den Link aus E-Mail/WhatsApp antippen – die Liste erscheint.</li><li>Im Lager zählen – geht auch ohne Empfang.</li><li>Zum Weiterzählen später einfach den Link erneut antippen (oder diese Seite im Browser öffnen).</li><li>Am Ende „Ergebnis senden“.</li></ol><p class="hint" style="margin:6px 0 0">Öffnet sich der Link in einer App-Ansicht (z. B. Instagram, Facebook)? Oben „Im Browser öffnen“ wählen.</p></div>`}
-    ${S.lists.length ? `<p class="hint" style="margin-top:20px">Gespeichert nur auf diesem Handy. Nichts wird ins Internet hochgeladen – das Ergebnis schickst du selbst.</p>` : ""}`;
+    ${S.lists.map(l => { const ev = store.get("ev." + l.id, []), calc = invCompute(ev), p = store.get("list." + l.id, { items: [] }), d = p.items.filter(i => calc.has(i.k)).length, pc = p.items.length ? Math.round(d / p.items.length * 100) : 0, n = pendingCount(l);
+      return `<button class="tile" data-open="${invEsc(l.id)}"><div class="tt"><b>${invEsc(l.name)}</b><small>${invEsc(l.person)} · ${d} von ${p.items.length} gezählt${n ? ` · ⏳ ${n} warten` : l.upAt ? " · ✓ übertragen" : ""}${l.closed ? " · abgeschlossen" : ""}</small><div class="bar"><i style="width:${pc}%"></i></div></div><span class="pct">${pc}%</span></button>`; }).join("")}
+    ${S.lists.length ? "" : `<div class="card" style="margin-top:16px"><b>So geht's</b><ol class="steps hint"><li>Den Link aus WhatsApp/E-Mail antippen – die Liste erscheint.</li><li>Im Lager zählen – geht auch ohne Empfang.</li><li>Die Zählungen gehen automatisch an die Inventurleitung, sobald Empfang da ist.</li><li>Zum Weiterzählen später einfach den Link erneut antippen.</li></ol><p class="hint" style="margin:6px 0 0">Bitte nicht im privaten Modus öffnen.</p></div>`}`;
   m.querySelectorAll("[data-open]").forEach(b => b.onclick = () => go({ v: "list", id: b.dataset.open }));
-  $("#file").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await fromFile(f); go({ v: "list", id: r.id }); toast(r.updated ? "Liste aktualisiert" : "Liste geladen"); } catch (er) { $("#msg").innerHTML = `<div class="err">${invEsc(er.message)}</div>`; } };
 }
 function renderList() {
-  const m = $("#main"), L = S.list, pr = progress();
+  const m = $("#main"), L = S.list, mt = meta(S.cur), pr = progress(), closed = mt.closed || L.closed, gone = mt.gone;
   const q = S.q.trim().toLowerCase();
   let items = L.items;
   if (q) items = items.filter(i => (i.label + " " + i.ref + " " + (i.lots || []).map(l => l.b).join(" ")).toLowerCase().includes(q));
-  if (S.filter === "open") items = items.filter(i => !S.calc.has(i.k));
+  if (S.filter === "open") items = items.filter(i => !S.calc.has(i.k) || stateOf(i).rc);
   if (S.filter === "done") items = items.filter(i => S.calc.has(i.k));
   if (S.filter === "diff") items = items.filter(i => stateOf(i).cls === "diff");
+  if (S.filter === "rc") items = items.filter(i => stateOf(i).rc);
   const groups = new Map(); for (const it of items) { const g = it.g || whName(it.wh); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
-  const ns = unsent();
-  m.innerHTML = `<div class="card" style="padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>${pr.d} von ${pr.n} gezählt</b><span class="pct">${pr.p}%</span></div><div class="bar"><i style="width:${pr.p}%"></i></div>
-      ${(L.rc || []).length ? `<div class="banner" style="margin:10px 0 0">↻ Nachzählung – bitte genau zählen</div>` : ""}</div>
+  const rcN = L.items.filter(i => stateOf(i).rc).length, n = pendingCount(mt);
+  m.innerHTML = `${closed ? `<div class="okbox"><b>Die Inventur ist abgeschlossen.</b> Danke fürs Zählen!${n ? " Bitte kurz Empfang suchen, damit die letzten Zählungen ankommen." : ""}</div>` : ""}
+    ${gone ? `<div class="err">Dieser Zählauftrag wurde von der Inventurleitung zurückgezogen oder neu verteilt. Bitte den neuen Link verwenden.</div>` : ""}
+    <div class="card" style="padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>${pr.d} von ${pr.n} gezählt</b><span class="pct">${pr.p}%</span></div><div class="bar"><i style="width:${pr.p}%"></i></div>
+      ${rcN ? `<div class="banner" style="margin:10px 0 0">↻ ${rcN} Position${rcN === 1 ? "" : "en"} bitte nachzählen</div>` : ""}${syncLine(mt)}</div>
     <div class="search"><input id="q" type="search" placeholder="Artikel, Nummer oder Charge suchen" value="${invEsc(S.q)}"></div>
-    <div class="chips">${[["all", `Alle ${pr.n}`], ["open", `Offen ${pr.n - pr.d}`], ["done", `Gezählt ${pr.d}`]].concat(L.blind ? [] : [["diff", "Abweichung"]]).map(([k, l]) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="chips">${[["all", `Alle ${pr.n}`], ["open", `Offen ${pr.n - pr.d}`], ["done", `Gezählt ${L.items.filter(i => S.calc.has(i.k)).length}`]].concat(rcN ? [["rc", `Nachzählen ${rcN}`]] : []).concat(L.blind ? [] : [["diff", "Abweichung"]]).map(([k, l]) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}">${l}</button>`).join("")}</div>
     ${items.length ? [...groups.entries()].map(([g, list]) => `<div class="grp">${invEsc(g)}</div>` + list.map(it => { const st = stateOf(it), c = st.c;
       const sub = [it.ref, it.tb === 1 ? "Charge" : it.tb === 2 ? "Seriennr." : ""].filter(Boolean).join(" · ");
       const right = c ? `<b>${invFmt(c.ist)}</b>${L.blind ? "" : `<br>Soll ${invFmt(it.soll)}`}` : (L.blind ? `<span>${invEsc(it.unit)}</span>` : `<span>Soll</span><br><b style="color:var(--mut)">${invFmt(it.soll)}</b>`);
       return `<button class="item ${st.cls}" data-k="${invEsc(it.k)}"><div class="tt"><b>${invEsc(it.label)}${st.rc ? '<span class="tag">nachzählen</span>' : ""}</b><small>${invEsc(sub)}</small>${c ? `<small>✓ ${invTime(c.t)}</small>` : ""}</div><div class="q">${right}</div></button>`; }).join("")).join("")
       : `<div class="empty">${q ? "Nichts gefunden." : S.filter === "open" ? "🎉 Alles gezählt!" : "Keine Artikel."}</div>`}
     ${S.free.length ? `<div class="grp">Nicht auf der Liste (${S.free.length})</div>` + S.free.map((f, i) => `<button class="item" data-free="${i}"><div class="tt"><b>${invEsc(f.name || f.ref || "Artikel")}</b><small>${invEsc([f.ref, whRef(+f.wh), f.b].filter(Boolean).join(" · "))}</small></div><div class="q"><b>${invFmt(f.q)}</b></div></button>`).join("") : ""}
-    <button class="big sec" id="addfree" style="margin-top:14px">＋ Artikel gefunden, der nicht auf der Liste steht</button>
-    <button class="big sec" id="dellist" style="margin-top:8px;color:var(--bad)">Liste von diesem Handy löschen</button>
-    <div class="fab"><button class="big ${ns ? "blue" : ""}" id="send">📤 Ergebnis senden${ns ? ` (${ns} neu)` : ""}</button></div>`;
-  const qi = $("#q"); qi.oninput = () => { S.q = qi.value; const pos = qi.selectionStart; renderList(); const n = $("#q"); n.focus(); n.setSelectionRange(pos, pos); };
+    ${closed ? "" : `<button class="big sec" id="addfree" style="margin-top:14px">＋ Artikel gefunden, der nicht auf der Liste steht</button>`}
+    <div class="minor"><button id="filesend">Notfall: Ergebnis als Datei schicken</button><button id="dellist">Liste von diesem Handy löschen</button></div>
+    <div class="fab"><button class="big ${n ? "blue" : "sec"}" id="send">${n ? `⬆ Jetzt übertragen (${n})` : "✓ Alles übertragen"}</button></div>`;
+  const qi = $("#q"); qi.oninput = () => { S.q = qi.value; const pos = qi.selectionStart; renderList(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); };
   m.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; renderList(); });
-  m.querySelectorAll("[data-k]").forEach(b => b.onclick = () => openSheet(L.items.find(i => i.k === b.dataset.k)));
-  m.querySelectorAll("[data-free]").forEach(b => b.onclick = () => freeSheet(+b.dataset.free));
-  $("#addfree").onclick = () => freeSheet(-1);
-  $("#send").onclick = sendResult;
+  m.querySelectorAll("[data-k]").forEach(b => b.onclick = () => closed ? toast("Inventur ist abgeschlossen") : openSheet(L.items.find(i => i.k === b.dataset.k)));
+  m.querySelectorAll("[data-free]").forEach(b => b.onclick = () => closed ? null : freeSheet(+b.dataset.free));
+  const af = $("#addfree"); if (af) af.onclick = () => freeSheet(-1);
+  $("#send").onclick = async () => { if (!n) { await sync(true); toast(S.err ? "Fehler – siehe oben" : "Auf dem neuesten Stand"); return; } await sync(true); toast(S.err ? "Noch nicht übertragen – wird wiederholt" : S.offline ? "Kein Empfang – wird später gesendet" : "✓ Übertragen"); };
+  $("#filesend").onclick = sendFile;
   $("#dellist").onclick = () => {
-    if (unsent() && !confirm("Es gibt noch nicht gesendete Zählungen! Wirklich löschen?")) return;
-    if (!confirm("Liste und alle Zählungen von diesem Handy löschen?")) return;
-    ["list.", "ev.", "free."].forEach(p => store.del(p + S.cur)); S.lists = S.lists.filter(l => l.id !== S.cur); store.set("lists", S.lists); S.list = null; S.cur = null;
+    if (pendingCount(mt) && !confirm("Es gibt noch nicht übertragene Zählungen! Wirklich löschen?")) return;
+    if (!confirm("Liste von diesem Handy löschen? (Bereits übertragene Zählungen bleiben bei der Inventurleitung.)")) return;
+    ["list.", "ev.", "free."].forEach(p => store.del(p + S.cur)); S.lists = S.lists.filter(l => l.id !== S.cur); saveLists(); S.list = null; S.cur = null;
     history.replaceState({ v: "home" }, ""); S.view = { v: "home" }; render();
   };
 }
@@ -275,11 +459,11 @@ function openSheet(it) {
   if (it.tb && !rows.length) rows = [""];
   const soll = b => L.blind ? null : it.tb ? ((it.lots || []).find(l => l.b === b) || {}).q ?? 0 : it.soll;
   const prevOf = b => c && c.lots.get(b);
-  const anyPrev = rows.some(b => prevOf(b));
+  const anyPrev = rows.some(b => prevOf(b)) && round === 1;
   let mode = "set";
   const bg = document.createElement("div"); bg.className = "sheet-bg";
   const q1 = sel => bg.querySelector(sel), vals = new Map();
-  for (const b of rows) { const p = prevOf(b); if (it.tb === 2 && p) vals.set(b, String(p.v)); }
+  for (const b of rows) { const p = prevOf(b); if (it.tb === 2 && p && round === 1) vals.set(b, String(p.v)); }
   const lotRow = (b, i) => {
     const p = prevOf(b), so = soll(b), val = vals.get(b);
     const label = it.tb === 2 ? (b || "ohne Seriennummer") : it.tb ? (b ? "Charge " + b : "ohne Charge") : "Gezählte Menge";
@@ -321,7 +505,7 @@ function openSheet(it) {
       evs.push({ c: uid(), k: it.k, b, m: it.tb === 2 ? "set" : mode, q: qv, r: round, n: note, by: S.list.person, t: now, at: now });
     }
     if (!evs.length) return toast("Bitte eine Menge eingeben");
-    S.ev.push(...evs); saveCounts(); recompute(); closeSheet(); renderList(); toast("✓ Gespeichert");
+    S.ev.push(...evs); saveCounts(); recompute(); closeSheet(); renderList(); toast("✓ Gespeichert"); changed();
   };
   draw(); document.body.append(bg);
   if (!it.tb) setTimeout(() => { const f = q1("[data-in]"); if (f) f.focus(); }, 150);
@@ -339,7 +523,7 @@ function freeSheet(idx) {
     <input class="note" id="fnote" placeholder="Bemerkung" value="${invEsc(f.n)}" style="margin-top:12px">
     <div class="row2"><button class="big sec" id="fc">${idx >= 0 ? "Löschen" : "Abbrechen"}</button><button class="big" id="fs">Speichern</button></div></div>`;
   document.body.append(bg);
-  bg.querySelector("#fc").onclick = () => { if (idx >= 0 && confirm("Eintrag löschen?")) { S.free.splice(idx, 1); saveCounts(); renderList(); } closeSheet(); };
+  bg.querySelector("#fc").onclick = () => { if (idx >= 0 && confirm("Eintrag löschen?")) { S.free.splice(idx, 1); saveCounts(); renderList(); changed(); } closeSheet(); };
   bg.querySelector("#fs").onclick = () => {
     const q = parseFloat(bg.querySelector("#fq").value.replace(",", "."));
     const name = bg.querySelector("#fn").value.trim(), ref = bg.querySelector("#fr").value.trim();
@@ -347,46 +531,57 @@ function freeSheet(idx) {
     if (isNaN(q) || q < 0) return toast("Bitte eine Menge eingeben");
     const e = { name, ref, wh: +bg.querySelector("#fw").value, b: bg.querySelector("#fb").value.trim(), q, n: bg.querySelector("#fnote").value, at: new Date().toISOString(), c: f.c || uid() };
     if (idx >= 0) S.free[idx] = e; else S.free.push(e);
-    saveCounts(); closeSheet(); renderList(); toast("✓ Gespeichert");
+    saveCounts(); closeSheet(); renderList(); toast("✓ Gespeichert"); changed();
   };
 }
 
-/* ---------- Ergebnis senden ---------- */
-async function sendResult() {
-  const L = S.list, pr = progress();
+/* ---------- Notfall: Ergebnis als Datei ---------- */
+async function sendFile() {
+  const mt = meta(S.cur);
   if (!S.ev.length && !S.free.length) return toast("Noch nichts gezählt");
-  if (pr.d < pr.n && !confirm(`Noch ${pr.n - pr.d} Positionen offen. Trotzdem Zwischenstand senden?\n(Du kannst später noch einmal senden.)`)) return;
-  const now = new Date();
-  const res = { t: "inventur-ergebnis", v: 1, inv: L.inv, name: L.name, person: L.person, sent: now.toISOString(), device: dev,
-    counted: pr.d, total: pr.n, events: S.ev.map(e => ({ c: e.c, k: e.k, b: e.b, m: e.m, q: e.q, r: e.r, n: e.n, at: e.at })),
-    free: S.free.map(f => ({ c: f.c, name: f.name, ref: f.ref, lager: whRef(f.wh), b: f.b, q: f.q, n: f.n, at: f.at })) };
-  const fn = `Inventur_${L.person.replace(/[^\wäöüÄÖÜß-]+/g, "_")}_${now.toISOString().slice(5, 16).replace(/[-T:]/g, "")}.json`;
+  const now = new Date(), res = resultOf(mt, S.ev, S.free); res.sent = now.toISOString();
+  const fn = `Inventur_${S.list.person.replace(/[^\wäöüÄÖÜß-]+/g, "_")}_${now.toISOString().slice(5, 16).replace(/[-T:]/g, "")}.json`;
   const file = new File([JSON.stringify(res)], fn, { type: "application/json" });
-  const mark = () => { const meta = S.lists.find(l => l.id === S.cur); if (meta) { meta.sent = now.toISOString(); store.set("lists", S.lists); } renderList(); };
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: `Inventur ${L.person}`, text: `Inventur-Ergebnis ${L.person}: ${pr.d} von ${pr.n} gezählt` });
-      mark(); toast("✓ Gesendet"); return;
-    }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `Inventur ${S.list.person}` }); toast("✓ Geteilt"); return; }
   } catch (e) { if (e && e.name === "AbortError") return; }
-  // Rückfall: Datei speichern, dann selbst per Mail/Messenger verschicken
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = fn; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  mark(); alert(`Die Datei „${fn}“ wurde gespeichert (Downloads/Dateien).\nBitte per E-Mail oder Messenger an die Inventurleitung schicken.`);
+  alert(`Die Datei „${fn}“ wurde gespeichert (Downloads/Dateien).\nBitte per E-Mail oder Messenger an die Inventurleitung schicken.`);
 }
 
 /* ---------- Start ---------- */
 function storageOk() { try { localStorage.setItem("invapp.test", "1"); localStorage.removeItem("invapp.test"); return true; } catch (e) { return false; } }
-(async function init() {
-  if (!storageOk()) { document.body.innerHTML = `<div style="padding:30px 20px;font:17px/1.45 system-ui"><h2>Speichern nicht möglich</h2><p>Der Browser ist im <b>privaten Modus</b> oder blockiert das Speichern. Bitte den Link in einem normalen Browser-Fenster öffnen (Safari/Chrome, nicht privat) – sonst gehen Zählungen verloren.</p></div>`; return; }
-  history.replaceState({ v: "home" }, "");
+async function openFromLink(first) {
+  const mt = readLink(); if (!mt) return false;
+  $("#app").innerHTML = `<div class="top"><h1>Inventur</h1></div><main><div class="empty">Zählliste wird geladen …</div></main>`;
   try {
-    const r = await fromHash();
-    if (r) { S.view = { v: "list", id: r.id }; history.pushState(S.view, ""); render(); toast(r.updated ? "Liste aktualisiert – Zählungen bleiben erhalten" : "Liste geladen"); return; }
-  } catch (e) { render(); $("#msg") && ($("#msg").innerHTML = `<div class="err">${invEsc(e.message || "Link konnte nicht gelesen werden.")}</div>`); return; }
-  if (S.lists.length === 1) { S.view = { v: "list", id: S.lists[0].id }; history.pushState(S.view, ""); }
+    await pullJob(mt);
+    const n = await pullOwn(mt);
+    S.list = null; S.view = { v: "list", id: mt.id };
+    if (first) history.replaceState({ v: "home" }, ""); history.pushState(S.view, ""); render();
+    toast(n ? `Liste geladen · ${n} frühere Zählungen übernommen` : "Liste geladen");
+    sync(false);
+  } catch (e) {
+    const have = !!store.get("list." + mt.id, null);
+    S.view = have ? { v: "list", id: mt.id } : { v: "home" }; if (have) history.pushState(S.view, "");
+    render();
+    const msg = e.offline ? (have ? "Kein Empfang – du kannst trotzdem weiterzählen." : "Kein Empfang. Bitte mit Internet den Link noch einmal öffnen – danach geht es auch offline.") : e.message;
+    if (have) toast(msg); else $("#msg").innerHTML = `<div class="err">${invEsc(msg)}</div>`;
+  }
+  return true;
+}
+(async function init() {
+  if (!storageOk()) { document.body.innerHTML = `<div style="padding:30px 20px;font:17px/1.45 system-ui"><h2>Speichern nicht möglich</h2><p>Der Browser ist im <b>privaten Modus</b> oder blockiert das Speichern. Bitte den Link in einem normalen Browser-Fenster öffnen (Safari/Chrome, nicht privat).</p></div>`; return; }
+  history.replaceState({ v: "home" }, "");
+  try { if (await openFromLink(true)) return; }
+  catch (e) { render(); $("#msg").innerHTML = `<div class="err">${invEsc(e.message)}</div>`; return; }
+  if (S.lists.length === 1 && store.get("list." + S.lists[0].id, null)) { S.view = { v: "list", id: S.lists[0].id }; history.pushState(S.view, ""); }
   render();
+  sync(true);
 })();
-window.addEventListener("hashchange", async () => { try { const r = await fromHash(); if (r) { S.list = null; go({ v: "list", id: r.id }); toast("Liste geladen"); } } catch (e) { toast(e.message); } });
+window.addEventListener("hashchange", async () => { try { await openFromLink(false); } catch (e) { toast(e.message); } });
+
 </script>
+
 </body>
 </html>

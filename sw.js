@@ -1,5 +1,5 @@
 /* Offline-Speicher der Inventur-App: App-Dateien werden auf dem Handy zwischengespeichert. */
-const CACHE = "inventur-app-6b1056cf1c";
+const CACHE = "inventur-app-5854c1e7f1";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
