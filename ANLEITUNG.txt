@@ -1,0 +1,53 @@
+GITHUB EINRICHTEN – EINMALIG
+============================
+
+Du brauchst ZWEI Repositories:
+  "inventur"        öffentlich – nur die Zähl-App (diese Dateien), über GitHub Pages erreichbar
+  "inventur-daten"  PRIVAT – hier landen Aufträge und Zählungen
+
+A. HANDY-APP HOCHLADEN (Repository "inventur", hast du schon)
+  1. Repository "inventur" auf github.com öffnen › "Add file" › "Upload files".
+  2. ALLE Dateien aus diesem Ordner hineinziehen (index.html, sw.js, manifest.webmanifest,
+     icon-192.png, icon-512.png, apple-touch-icon.png) – vorhandene werden ersetzt.
+     ANLEITUNG.txt muss nicht mit. › "Commit changes".
+  3. 1–2 Minuten warten, dann die Seite (z. B. https://DEIN-NAME.github.io/inventur/)
+     öffnen: Es muss "Inventur-App" erscheinen.
+
+B. DATEN-REPOSITORY ANLEGEN (privat)
+  1. Oben rechts "+" › "New repository".
+  2. Repository name: inventur-daten
+  3. "Private" auswählen (wichtig!).
+  4. Haken bei "Add a README file". › "Create repository".
+
+C. ZUGANGSSCHLÜSSEL ERZEUGEN
+  1. Oben rechts auf dein Profilbild › "Settings".
+  2. Links ganz unten "Developer settings" › "Personal access tokens" › "Fine-grained tokens"
+     › "Generate new token".
+  3. Token name: Inventur
+     Expiration: 30 days
+     Repository access: "Only select repositories" › inventur-daten auswählen
+  4. "Permissions" › "Repository permissions" › "Contents" › "Read and write".
+     Sonst nichts ändern.
+  5. Ganz unten "Generate token". Den Schlüssel (beginnt mit github_pat_) sofort kopieren –
+     er wird nur einmal angezeigt.
+
+D. IN DER ZENTRALE EINTRAGEN
+  Zentrale › Reiter "Zählaufträge" › "Einmalig: Verbindung zu GitHub":
+    1 · Adresse der Handy-App:      https://DEIN-NAME.github.io/inventur/
+    2 · Privates Daten-Repository:  DEIN-NAME/inventur-daten
+    3 · Zugangsschlüssel:            github_pat_…
+  › "Verbindung prüfen und speichern". Bei "✓ Mit GitHub verbunden" ist alles fertig.
+
+PROBEDURCHLAUF (unbedingt vor dem Inventurtag, 10 Minuten)
+  Neue Inventur "Test" anlegen › dich selbst als Zähler › Fair verteilen › Link / QR
+  › mit dem eigenen Handy scannen › 2–3 Artikel zählen › nach spätestens einer Minute
+  stehen sie in der Live-Übersicht. Einmal mit einem iPhone und einem Android-Handy testen.
+  Danach die Test-Inventur abschließen.
+
+GUT ZU WISSEN
+  - Die Zählungen gehen etwa einmal pro Minute raus (GitHub erlaubt nur eine begrenzte Zahl
+    von Schreibvorgängen pro Stunde; bis ca. 8 gleichzeitig zählende Personen kein Problem).
+    "Jetzt übertragen" auf dem Handy schickt sofort.
+  - iPhone: Link in Safari öffnen lassen, die App NICHT zum Home-Bildschirm hinzufügen.
+    Zum Weiterzählen einfach den Link erneut antippen.
+  - Nicht im privaten Browser-Modus öffnen.

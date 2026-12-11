@@ -15,6 +15,9 @@
 <style>
 :root{--brand:#1F8F7E;--brand-l:#E3F5F1;--ink:#1D2B33;--mut:#66757D;--line:#E1E7EA;--bg:#F3F6F7;--ok:#1F9D55;--ok-l:#E3F6EA;--warn:#C77700;--warn-l:#FFF4DE;--bad:#D23C3C;--bad-l:#FDE9E9;--blue:#2F6FED;--blue-l:#E7EFFE}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+button,a,input,select,textarea,label{touch-action:manipulation}
+.stepper button,.sn button,.seg button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -89,7 +92,7 @@ input.t:focus{outline:0;border-color:var(--brand)}
 .addlot input{flex:1;min-width:0;padding:12px;border:1.5px solid var(--line);border-radius:12px;font-size:16px}
 .addlot button{border:0;background:var(--ink);color:#fff;border-radius:12px;padding:0 16px;font-weight:700}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 86px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:24px;font-weight:600;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:nowrap}
-.note{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:12px;font-size:15px;margin-top:4px;background:#fff}
+.note{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;margin-top:4px;background:#fff}
 .steps{margin:0;padding-left:20px;line-height:1.7}
 .muted{color:var(--mut)}
 .sync{margin-top:10px;font-size:13.5px;color:var(--mut);border-radius:9px;padding:8px 10px;background:#F1F4F5}
