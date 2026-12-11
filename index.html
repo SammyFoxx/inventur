@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1D2B33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Inventur">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>Inventur</title>
+<style>
+:root{--brand:#1F8F7E;--brand-l:#E3F5F1;--ink:#1D2B33;--mut:#66757D;--line:#E1E7EA;--bg:#F3F6F7;--ok:#1F9D55;--ok-l:#E3F6EA;--warn:#C77700;--warn-l:#FFF4DE;--bad:#D23C3C;--bad-l:#FDE9E9;--blue:#2F6FED;--blue-l:#E7EFFE}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;align-items:center;gap:10px}
+.top h1{font-size:17px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .back{background:none;border:0;color:#fff;font-size:26px;line-height:1;padding:0 6px 2px 0}
+.pill{font-size:12px;padding:4px 9px;border-radius:20px;background:rgba(255,255,255,.14);white-space:nowrap}
+main{padding:14px 14px calc(env(safe-area-inset-bottom) + 140px)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.big{display:block;width:100%;padding:15px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;font-size:17px;text-align:center;text-decoration:none}
+.big.sec{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.big.blue{background:var(--blue)}
+.big:disabled{opacity:.5}
+label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 5px}
+input.t,select.t{width:100%;padding:13px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font-size:17px}
+input.t:focus{outline:0;border-color:var(--brand)}
+.err{background:var(--bad-l);color:var(--bad);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:14px}
+.okbox{background:var(--ok-l);color:#14663A;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:14px}
+.hint{color:var(--mut);font-size:13.5px}
+.tile{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.tile .tt{flex:1;min-width:0}
+.tile b{display:block;font-size:16px}
+.tile small{color:var(--mut);font-size:13px}
+.tile .go{color:var(--mut);font-size:22px}
+.bar{height:6px;background:#E8EEF0;border-radius:4px;overflow:hidden;margin-top:7px}
+.bar i{display:block;height:100%;background:var(--brand);border-radius:4px}
+.pct{font-weight:700;font-size:15px;min-width:44px;text-align:right}
+.chips{display:flex;gap:7px;overflow-x:auto;margin:0 -14px 10px;padding:0 14px}
+.chips button{flex:none;border:1.5px solid var(--line);background:#fff;border-radius:20px;padding:7px 13px;font-size:14px;white-space:nowrap}
+.chips button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.search{position:relative;margin-bottom:10px}
+.search input{width:100%;padding:12px 14px 12px 38px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font-size:16px}
+.search:before{content:"⌕";position:absolute;left:13px;top:9px;font-size:21px;color:var(--mut)}
+.grp{font-size:12.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin:16px 2px 8px}
+.item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-left:5px solid #C9D3D8;border-radius:12px;padding:12px;margin-bottom:8px}
+.item.ok{border-left-color:var(--ok)}.item.diff{border-left-color:var(--warn)}.item.rc{border-left-color:var(--blue)}
+.item .tt{flex:1;min-width:0}
+.item b{display:block;font-size:15.5px;line-height:1.25}
+.item small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+.item .q{text-align:right;white-space:nowrap;font-size:13px;color:var(--mut)}
+.item .q b{font-size:17px;color:var(--ink)}
+.item.ok .q b{color:var(--ok)}.item.diff .q b{color:var(--warn)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--blue-l);color:var(--blue);margin-left:4px;vertical-align:1px}
+.tag.new{background:var(--warn-l);color:var(--warn)}
+.empty{text-align:center;color:var(--mut);padding:40px 10px}
+.fab{position:fixed;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:4;display:flex;gap:8px}
+.fab .big{box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.sheet-bg{position:fixed;inset:0;background:rgba(15,25,30,.5);z-index:20;display:flex;align-items:flex-end}
+.sheet{background:var(--bg);width:100%;max-height:94vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 14px calc(env(safe-area-inset-bottom) + 16px)}
+.sheet h2{margin:0;font-size:19px;line-height:1.25}
+.sheet .sub{color:var(--mut);font-size:13.5px;margin:3px 0 12px}
+.lot{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:9px}
+.lot .lh{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin-bottom:8px}
+.lot .lh b{font-size:15px}
+.lot .was{font-size:12.5px;color:var(--mut);margin-top:6px}
+.stepper{display:flex;align-items:stretch;gap:8px}
+.stepper button{width:58px;border:1.5px solid var(--line);background:#fff;border-radius:12px;font-size:26px;font-weight:600}
+.stepper input{flex:1;min-width:0;text-align:center;font-size:26px;font-weight:700;padding:10px;border:2px solid var(--line);border-radius:12px;background:#fff}
+.stepper input:focus{outline:0;border-color:var(--brand)}
+.sn{display:flex;align-items:center;gap:10px}
+.sn .snn{flex:1;font-weight:600;font-size:15px;word-break:break-all}
+.sn button{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-weight:700;font-size:14px}
+.sn button.yes.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.sn button.no.on{background:var(--bad);border-color:var(--bad);color:#fff}
+.seg{display:flex;background:#E7ECEE;border-radius:11px;padding:3px;gap:3px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;padding:9px 4px;border-radius:9px;font-size:14px;color:var(--mut);font-weight:600}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.banner{background:var(--blue-l);color:var(--blue);border-radius:10px;padding:9px 12px;font-size:14px;margin-bottom:10px;font-weight:600}
+.row2{display:flex;gap:8px;margin-top:12px}
+.row2 .big{flex:1}
+.addlot{display:flex;gap:8px}
+.addlot input{flex:1;min-width:0;padding:12px;border:1.5px solid var(--line);border-radius:12px;font-size:16px}
+.addlot button{border:0;background:var(--ink);color:#fff;border-radius:12px;padding:0 16px;font-weight:700}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 86px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:24px;font-weight:600;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:nowrap}
+.note{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:12px;font-size:15px;margin-top:4px;background:#fff}
+.steps{margin:0;padding-left:20px;line-height:1.7}
+.muted{color:var(--mut)}
+.logo{display:grid;place-items:center;width:64px;height:64px;border-radius:16px;background:var(--ink);color:#40C1AC;font-size:34px;margin:10px auto 12px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+/* Gemeinsame Logik für Handy-App und Zentrale: aus Zählereignissen die Ist-Mengen berechnen.
+   Ereignis: {k: Position, b: Charge/SN ("" = ohne), m: set|add|clear, q: Menge, r: Runde (1 Zählung, 2 Nachzählung), by, t}
+   Je Position+Charge gilt: letzte „setzen“-Zählung plus alle danach „dazugezählten“ Mengen.
+   Gibt es eine Nachzählung (Runde 2), ersetzt sie für diese Charge die erste Zählung. */
+function invCompute(events) {
+  const pos = new Map();          // k → Map(b → [r1, r2])
+  for (const e of events) {
+    let lots = pos.get(e.k); if (!lots) pos.set(e.k, lots = new Map());
+    let rr = lots.get(e.b); if (!rr) lots.set(e.b, rr = [null, null]);
+    const i = e.r === 2 ? 1 : 0;
+    let s = rr[i] || (rr[i] = { v: null, by: [], t: "", n: 0 });
+    if (e.m === "clear") { rr[i] = null; continue; }
+    if (e.m === "set") { s.v = e.q; s.by = [e.by]; }
+    else { s.v = (s.v ?? 0) + e.q; if (!s.by.includes(e.by)) s.by.push(e.by); }
+    s.t = e.t; s.n++; s.last = e.by;
+  }
+  const out = new Map();
+  for (const [k, lots] of pos) {
+    const r = { ist: 0, counted: false, lots: new Map(), by: new Set(), t: "", round2: false };
+    for (const [b, rr] of lots) {
+      const s = rr[1] && rr[1].v !== null ? rr[1] : rr[0];
+      if (!s || s.v === null) continue;
+      if (rr[1] && rr[1].v !== null) r.round2 = true;
+      r.lots.set(b, { v: s.v, by: s.by, t: s.t, last: s.last, first: rr[0] && rr[0].v, round2: s === rr[1] });
+      r.ist += s.v; r.counted = true; s.by.forEach(x => r.by.add(x)); if (s.t > r.t) r.t = s.t;
+    }
+    if (r.counted) out.set(k, r);
+  }
+  return out;
+}
+function invRound(x) { return Math.round(x * 1000) / 1000; }
+function invFmt(x, d = 0) { return x == null || isNaN(x) ? "–" : Number(x).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: Math.max(d, 3) }); }
+function invEur(x) { return x == null || isNaN(x) ? "–" : Number(x).toLocaleString("de-DE", { style: "currency", currency: "EUR" }); }
+function invTime(t) { if (!t) return ""; const d = new Date(t); return isNaN(d) ? "" : d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); }
+function invDate(t) { if (!t) return ""; const d = new Date(t); return isNaN(d) ? "" : d.toLocaleDateString("de-DE") + " " + invTime(t); }
+function invEsc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+/* ======================================================================
+   Inventur-App fürs Handy – läuft komplett auf dem Handy, auch offline.
+   Die Zählliste kommt als Link (#d=…) oder Datei; das Ergebnis geht als Datei
+   über das Teilen-Menü (WhatsApp, Mail …) an die Inventurleitung.
+   Es werden keine Daten an einen Server gesendet.
+   ====================================================================== */
+const $ = s => document.querySelector(s);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("invapp." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("invapp." + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem("invapp." + k); } catch (e) { } },
+};
+const S = { lists: store.get("lists", []), cur: null, list: null, ev: [], free: [], calc: new Map(), view: { v: "home" }, filter: "all", q: "" };
+const dev = store.get("dev", "") || Math.random().toString(36).slice(2, 10); store.set("dev", dev);
+const uid = () => dev + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+function toast(t) { document.querySelectorAll(".toast").forEach(x => x.remove()); const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.append(el); setTimeout(() => el.remove(), 1600); }
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
+if ("serviceWorker" in navigator && (location.protocol === "https:" || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register("sw.js").catch(() => { });
+
+/* ---------- Listen laden ---------- */
+const b64u = { dec(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; } };
+async function inflate(u8) {
+  if (typeof DecompressionStream === "undefined") throw new Error("Dieses Handy ist zu alt für den Link. Bitte die Datei öffnen oder das System aktualisieren.");
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new TextDecoder().decode(await new Response(s).arrayBuffer());
+}
+function validPayload(p) { return p && p.t === "inventur-auftrag" && p.inv && p.person && Array.isArray(p.items); }
+function listId(p) { return (p.inv + "_" + p.person).replace(/[^\w-]+/g, "_"); }
+function addList(p) {
+  if (!validPayload(p)) throw new Error("Das ist keine Zählliste der Inventur-Zentrale.");
+  const id = listId(p), old = S.lists.find(l => l.id === id);
+  if (!store.set("list." + id, p)) throw new Error("Speicher voll – bitte alte Listen löschen.");
+  const meta = { id, name: p.name, person: p.person, n: p.items.length, loaded: new Date().toISOString(), sent: old ? old.sent : null };
+  S.lists = S.lists.filter(l => l.id !== id).concat(meta); store.set("lists", S.lists);
+  return { id, updated: !!old };
+}
+async function fromHash() {
+  const m = /[#&]d=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if (!m) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  const p = JSON.parse(await inflate(b64u.dec(m[1])));
+  return addList(p);
+}
+async function fromFile(file) {
+  const txt = await file.text();
+  let p; try { p = JSON.parse(txt); } catch (e) { throw new Error("Datei ist keine Zählliste (.json)."); }
+  return addList(p);
+}
+function openList(id) {
+  S.cur = id; S.list = store.get("list." + id, null); S.ev = store.get("ev." + id, []); S.free = store.get("free." + id, []);
+  if (!S.list) { S.lists = S.lists.filter(l => l.id !== id); store.set("lists", S.lists); return false; }
+  recompute(); return true;
+}
+function saveCounts() { const ok = store.set("ev." + S.cur, S.ev) && store.set("free." + S.cur, S.free); if (!ok) alert("Achtung: Speicher voll – bitte sofort „Ergebnis senden“!"); }
+function recompute() { S.calc = invCompute(S.ev); }
+
+/* ---------- Anzeige ---------- */
+function go(v) { history.pushState(v, ""); S.view = v; window.scrollTo(0, 0); render(); }
+window.addEventListener("popstate", e => { closeSheet(); S.view = e.state || { v: "home" }; render(); });
+const whName = id => { const w = (S.list?.whs || []).find(w => w.id === id); return w ? (w.label || w.ref) : ""; };
+const whRef = id => { const w = (S.list?.whs || []).find(w => w.id === id); return w ? w.ref : ""; };
+const rcSet = () => new Set(S.list?.rc || []);
+function stateOf(it) {
+  const c = S.calc.get(it.k), rc = rcSet().has(it.k);
+  if (!c) return { cls: rc ? "rc" : "", c, rc };
+  const diff = !S.list.blind && it.soll != null && Math.abs(invRound(c.ist - it.soll)) > 1e-9;
+  return { cls: diff ? "diff" : "ok", c, rc };
+}
+function progress() { const n = S.list.items.length, d = S.list.items.filter(i => S.calc.has(i.k)).length; return { n, d, p: n ? Math.round(d / n * 100) : 0 }; }
+function unsent() { const meta = S.lists.find(l => l.id === S.cur); const t = meta && meta.sent; return S.ev.filter(e => !t || (e.at || "") > t).length + S.free.filter(f => !t || f.at > t).length; }
+
+function render() {
+  const app = $("#app");
+  const v = S.view;
+  if (v.v === "list" && (!S.list || S.cur !== v.id) && !openList(v.id)) S.view = { v: "home" };
+  const title = S.view.v === "list" ? S.list.name : "Inventur";
+  app.innerHTML = `<div class="top">${S.view.v !== "home" ? '<button class="back" id="back" aria-label="Zurück">‹</button>' : ""}<h1>${invEsc(title)}</h1>${S.view.v === "list" ? `<span class="pill">${invEsc(S.list.person)}</span>` : ""}</div><main id="main"></main>`;
+  if ($("#back")) $("#back").onclick = () => history.back();
+  if (S.view.v === "home") renderHome(); else renderList();
+}
+function renderHome() {
+  const m = $("#main");
+  m.innerHTML = `${S.lists.length ? "" : `<div class="logo">✓</div><h2 style="text-align:center;margin:0 0 6px">Inventur-App</h2>
+      <p class="hint" style="text-align:center;margin:0 0 18px">Öffne den Link aus deiner E-Mail oder WhatsApp – dann erscheint hier deine Zählliste.</p>`}
+    <div id="msg"></div>
+    ${S.lists.map(l => { const ev = store.get("ev." + l.id, []), calc = invCompute(ev), p = store.get("list." + l.id, { items: [] }), d = p.items.filter(i => calc.has(i.k)).length, pc = p.items.length ? Math.round(d / p.items.length * 100) : 0;
+      return `<button class="tile" data-open="${invEsc(l.id)}"><div class="tt"><b>${invEsc(l.name)}</b><small>${invEsc(l.person)} · ${d} von ${p.items.length} gezählt${l.sent ? " · gesendet " + invTime(l.sent) : ""}</small><div class="bar"><i style="width:${pc}%"></i></div></div><span class="pct">${pc}%</span></button>`; }).join("")}
+    <label class="big sec" style="margin-top:14px">📄 Liste aus Datei öffnen<input type="file" id="file" accept=".json,.inventur,application/json" hidden></label>
+    ${S.lists.length ? "" : `<div class="card" style="margin-top:16px"><b>So geht's</b><ol class="steps hint"><li>Den Link aus E-Mail/WhatsApp antippen – die Liste erscheint.</li><li>Im Lager zählen – geht auch ohne Empfang.</li><li>Zum Weiterzählen später einfach den Link erneut antippen (oder diese Seite im Browser öffnen).</li><li>Am Ende „Ergebnis senden“.</li></ol><p class="hint" style="margin:6px 0 0">Öffnet sich der Link in einer App-Ansicht (z. B. Instagram, Facebook)? Oben „Im Browser öffnen“ wählen.</p></div>`}
+    ${S.lists.length ? `<p class="hint" style="margin-top:20px">Gespeichert nur auf diesem Handy. Nichts wird ins Internet hochgeladen – das Ergebnis schickst du selbst.</p>` : ""}`;
+  m.querySelectorAll("[data-open]").forEach(b => b.onclick = () => go({ v: "list", id: b.dataset.open }));
+  $("#file").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await fromFile(f); go({ v: "list", id: r.id }); toast(r.updated ? "Liste aktualisiert" : "Liste geladen"); } catch (er) { $("#msg").innerHTML = `<div class="err">${invEsc(er.message)}</div>`; } };
+}
+function renderList() {
+  const m = $("#main"), L = S.list, pr = progress();
+  const q = S.q.trim().toLowerCase();
+  let items = L.items;
+  if (q) items = items.filter(i => (i.label + " " + i.ref + " " + (i.lots || []).map(l => l.b).join(" ")).toLowerCase().includes(q));
+  if (S.filter === "open") items = items.filter(i => !S.calc.has(i.k));
+  if (S.filter === "done") items = items.filter(i => S.calc.has(i.k));
+  if (S.filter === "diff") items = items.filter(i => stateOf(i).cls === "diff");
+  const groups = new Map(); for (const it of items) { const g = it.g || whName(it.wh); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
+  const ns = unsent();
+  m.innerHTML = `<div class="card" style="padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>${pr.d} von ${pr.n} gezählt</b><span class="pct">${pr.p}%</span></div><div class="bar"><i style="width:${pr.p}%"></i></div>
+      ${(L.rc || []).length ? `<div class="banner" style="margin:10px 0 0">↻ Nachzählung – bitte genau zählen</div>` : ""}</div>
+    <div class="search"><input id="q" type="search" placeholder="Artikel, Nummer oder Charge suchen" value="${invEsc(S.q)}"></div>
+    <div class="chips">${[["all", `Alle ${pr.n}`], ["open", `Offen ${pr.n - pr.d}`], ["done", `Gezählt ${pr.d}`]].concat(L.blind ? [] : [["diff", "Abweichung"]]).map(([k, l]) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    ${items.length ? [...groups.entries()].map(([g, list]) => `<div class="grp">${invEsc(g)}</div>` + list.map(it => { const st = stateOf(it), c = st.c;
+      const sub = [it.ref, it.tb === 1 ? "Charge" : it.tb === 2 ? "Seriennr." : ""].filter(Boolean).join(" · ");
+      const right = c ? `<b>${invFmt(c.ist)}</b>${L.blind ? "" : `<br>Soll ${invFmt(it.soll)}`}` : (L.blind ? `<span>${invEsc(it.unit)}</span>` : `<span>Soll</span><br><b style="color:var(--mut)">${invFmt(it.soll)}</b>`);
+      return `<button class="item ${st.cls}" data-k="${invEsc(it.k)}"><div class="tt"><b>${invEsc(it.label)}${st.rc ? '<span class="tag">nachzählen</span>' : ""}</b><small>${invEsc(sub)}</small>${c ? `<small>✓ ${invTime(c.t)}</small>` : ""}</div><div class="q">${right}</div></button>`; }).join("")).join("")
+      : `<div class="empty">${q ? "Nichts gefunden." : S.filter === "open" ? "🎉 Alles gezählt!" : "Keine Artikel."}</div>`}
+    ${S.free.length ? `<div class="grp">Nicht auf der Liste (${S.free.length})</div>` + S.free.map((f, i) => `<button class="item" data-free="${i}"><div class="tt"><b>${invEsc(f.name || f.ref || "Artikel")}</b><small>${invEsc([f.ref, whRef(+f.wh), f.b].filter(Boolean).join(" · "))}</small></div><div class="q"><b>${invFmt(f.q)}</b></div></button>`).join("") : ""}
+    <button class="big sec" id="addfree" style="margin-top:14px">＋ Artikel gefunden, der nicht auf der Liste steht</button>
+    <button class="big sec" id="dellist" style="margin-top:8px;color:var(--bad)">Liste von diesem Handy löschen</button>
+    <div class="fab"><button class="big ${ns ? "blue" : ""}" id="send">📤 Ergebnis senden${ns ? ` (${ns} neu)` : ""}</button></div>`;
+  const qi = $("#q"); qi.oninput = () => { S.q = qi.value; const pos = qi.selectionStart; renderList(); const n = $("#q"); n.focus(); n.setSelectionRange(pos, pos); };
+  m.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; renderList(); });
+  m.querySelectorAll("[data-k]").forEach(b => b.onclick = () => openSheet(L.items.find(i => i.k === b.dataset.k)));
+  m.querySelectorAll("[data-free]").forEach(b => b.onclick = () => freeSheet(+b.dataset.free));
+  $("#addfree").onclick = () => freeSheet(-1);
+  $("#send").onclick = sendResult;
+  $("#dellist").onclick = () => {
+    if (unsent() && !confirm("Es gibt noch nicht gesendete Zählungen! Wirklich löschen?")) return;
+    if (!confirm("Liste und alle Zählungen von diesem Handy löschen?")) return;
+    ["list.", "ev.", "free."].forEach(p => store.del(p + S.cur)); S.lists = S.lists.filter(l => l.id !== S.cur); store.set("lists", S.lists); S.list = null; S.cur = null;
+    history.replaceState({ v: "home" }, ""); S.view = { v: "home" }; render();
+  };
+}
+
+/* ---------- Zählen ---------- */
+function closeSheet() { const s = $(".sheet-bg"); if (s) s.remove(); }
+function openSheet(it) {
+  if (!it) return; closeSheet();
+  const L = S.list, st = stateOf(it), c = st.c, round = st.rc ? 2 : 1;
+  let rows = it.tb ? [...new Set([...(it.lots || []).map(l => l.b), ...(c ? c.lots.keys() : [])])] : [""];
+  if (it.tb && !rows.length) rows = [""];
+  const soll = b => L.blind ? null : it.tb ? ((it.lots || []).find(l => l.b === b) || {}).q ?? 0 : it.soll;
+  const prevOf = b => c && c.lots.get(b);
+  const anyPrev = rows.some(b => prevOf(b));
+  let mode = "set";
+  const bg = document.createElement("div"); bg.className = "sheet-bg";
+  const q1 = sel => bg.querySelector(sel), vals = new Map();
+  for (const b of rows) { const p = prevOf(b); if (it.tb === 2 && p) vals.set(b, String(p.v)); }
+  const lotRow = (b, i) => {
+    const p = prevOf(b), so = soll(b), val = vals.get(b);
+    const label = it.tb === 2 ? (b || "ohne Seriennummer") : it.tb ? (b ? "Charge " + b : "ohne Charge") : "Gezählte Menge";
+    const was = p ? `<div class="was">bisher <b>${invFmt(p.v)}</b> · ${invTime(p.t)}</div>` : "";
+    if (it.tb === 2) return `<div class="lot"><div class="sn"><span class="snn">${invEsc(label)}</span><button class="yes ${val === "1" ? "on" : ""}" data-sn="1" data-i="${i}">✓ da</button><button class="no ${val === "0" ? "on" : ""}" data-sn="0" data-i="${i}">✗ fehlt</button></div>${was}</div>`;
+    return `<div class="lot"><div class="lh"><b>${invEsc(label)}</b>${so != null ? `<span class="muted">Soll ${invFmt(so)}</span>` : ""}</div>
+      <div class="stepper"><button data-step="-1" data-i="${i}" aria-label="weniger">−</button><input data-in="${i}" inputmode="decimal" enterkeyhint="done" placeholder="${mode === "add" ? "+ Menge" : "Menge"}" value="${invEsc(val ?? "")}"><button data-step="1" data-i="${i}" aria-label="mehr">＋</button></div>${was}</div>`;
+  };
+  const collect = () => bg.querySelectorAll("[data-in]").forEach(x => vals.set(rows[+x.dataset.in], x.value));
+  const draw = () => {
+    bg.innerHTML = `<div class="sheet" role="dialog"><h2>${invEsc(it.label)}</h2>
+      <div class="sub">${invEsc([it.ref, whName(it.wh), it.unit].filter(Boolean).join(" · "))}${L.blind || it.tb ? "" : ` · <b>Soll ${invFmt(it.soll)}</b>`}</div>
+      ${round === 2 ? '<div class="banner">↻ Nachzählung – bitte genau noch einmal zählen</div>' : ""}
+      ${anyPrev && it.tb !== 2 ? `<div class="seg"><button data-m="set" class="${mode === "set" ? "on" : ""}">Ersetzen</button><button data-m="add" class="${mode === "add" ? "on" : ""}">＋ Dazuzählen</button></div>
+        <p class="hint" style="margin:-6px 0 10px">${mode === "add" ? "Wird zur bisherigen Menge addiert (z. B. zweiter Lagerplatz)." : "Ersetzt die bisherige Zählung."}</p>` : ""}
+      ${rows.map(lotRow).join("")}
+      ${it.tb ? `<div class="lot"><div class="lh"><b>${it.tb === 2 ? "Weitere Seriennummer gefunden" : "Weitere Charge gefunden"}</b></div><div class="addlot"><input id="newlot" placeholder="${it.tb === 2 ? "Seriennummer" : "Charge"} eintippen" autocapitalize="characters"><button id="addlot">＋</button></div></div>` : ""}
+      <input class="note" id="note" placeholder="Bemerkung (optional, z. B. beschädigt)">
+      <div class="row2"><button class="big sec" id="cancel">Abbrechen</button><button class="big" id="save">Speichern</button></div>
+      ${it.tb !== 2 ? `<button class="big sec" id="zero" style="margin-top:8px">Nicht vorhanden (0)</button>` : ""}</div>`;
+    bg.querySelectorAll("[data-m]").forEach(x => x.onclick = () => { collect(); mode = x.dataset.m; draw(); });
+    bg.querySelectorAll("[data-step]").forEach(x => x.onclick = () => { const inp = bg.querySelector(`[data-in="${x.dataset.i}"]`); const v = parseFloat((inp.value || "0").replace(",", ".")) || 0; inp.value = invRound(Math.max(mode === "add" ? -1e9 : 0, v + +x.dataset.step)); vals.set(rows[+x.dataset.i], inp.value); });
+    bg.querySelectorAll("[data-sn]").forEach(x => x.onclick = () => { collect(); vals.set(rows[+x.dataset.i], x.dataset.sn); draw(); });
+    bg.querySelectorAll("[data-in]").forEach(x => x.oninput = () => vals.set(rows[+x.dataset.in], x.value));
+    const al = q1("#addlot"); if (al) al.onclick = () => { collect(); const v = q1("#newlot").value.trim(); if (!v) return; if (!rows.includes(v)) rows.push(v); if (it.tb === 2) vals.set(v, "1"); draw(); };
+    q1("#cancel").onclick = closeSheet;
+    q1("#save").onclick = save;
+    const z = q1("#zero"); if (z) z.onclick = () => { rows.forEach(b => vals.set(b, "0")); mode = "set"; save(); };
+    bg.onclick = e => { if (e.target === bg) closeSheet(); };
+  };
+  const save = () => {
+    collect();
+    const note = (q1("#note") || {}).value || "", now = new Date().toISOString(), evs = [];
+    for (const b of rows) {
+      const raw = vals.get(b); if (raw == null || String(raw).trim() === "") continue;
+      const qv = parseFloat(String(raw).replace(",", "."));
+      if (isNaN(qv)) return toast("Bitte eine Zahl eingeben");
+      if (mode === "set" && qv < 0) return toast("Menge kann nicht negativ sein");
+      evs.push({ c: uid(), k: it.k, b, m: it.tb === 2 ? "set" : mode, q: qv, r: round, n: note, by: S.list.person, t: now, at: now });
+    }
+    if (!evs.length) return toast("Bitte eine Menge eingeben");
+    S.ev.push(...evs); saveCounts(); recompute(); closeSheet(); renderList(); toast("✓ Gespeichert");
+  };
+  draw(); document.body.append(bg);
+  if (!it.tb) setTimeout(() => { const f = q1("[data-in]"); if (f) f.focus(); }, 150);
+}
+function freeSheet(idx) {
+  closeSheet();
+  const f = idx >= 0 ? S.free[idx] : { name: "", ref: "", wh: (S.list.whs[0] || {}).id, b: "", q: "", n: "" };
+  const bg = document.createElement("div"); bg.className = "sheet-bg";
+  bg.innerHTML = `<div class="sheet"><h2>Artikel nicht auf der Liste</h2><div class="sub">Wird bei der Auswertung zugeordnet.</div>
+    <label class="f">Bezeichnung</label><input class="t" id="fn" value="${invEsc(f.name)}">
+    <label class="f">Artikelnummer (falls bekannt)</label><input class="t" id="fr" value="${invEsc(f.ref)}" autocapitalize="characters">
+    <label class="f">Lager</label><select class="t" id="fw">${S.list.whs.map(w => `<option value="${w.id}" ${w.id === +f.wh ? "selected" : ""}>${invEsc(w.label || w.ref)}</option>`).join("")}</select>
+    <label class="f">Charge / Seriennummer (falls vorhanden)</label><input class="t" id="fb" value="${invEsc(f.b)}">
+    <label class="f">Menge</label><input class="t" id="fq" inputmode="decimal" value="${invEsc(f.q)}">
+    <input class="note" id="fnote" placeholder="Bemerkung" value="${invEsc(f.n)}" style="margin-top:12px">
+    <div class="row2"><button class="big sec" id="fc">${idx >= 0 ? "Löschen" : "Abbrechen"}</button><button class="big" id="fs">Speichern</button></div></div>`;
+  document.body.append(bg);
+  bg.querySelector("#fc").onclick = () => { if (idx >= 0 && confirm("Eintrag löschen?")) { S.free.splice(idx, 1); saveCounts(); renderList(); } closeSheet(); };
+  bg.querySelector("#fs").onclick = () => {
+    const q = parseFloat(bg.querySelector("#fq").value.replace(",", "."));
+    const name = bg.querySelector("#fn").value.trim(), ref = bg.querySelector("#fr").value.trim();
+    if (!name && !ref) return toast("Bezeichnung oder Artikelnummer eingeben");
+    if (isNaN(q) || q < 0) return toast("Bitte eine Menge eingeben");
+    const e = { name, ref, wh: +bg.querySelector("#fw").value, b: bg.querySelector("#fb").value.trim(), q, n: bg.querySelector("#fnote").value, at: new Date().toISOString(), c: f.c || uid() };
+    if (idx >= 0) S.free[idx] = e; else S.free.push(e);
+    saveCounts(); closeSheet(); renderList(); toast("✓ Gespeichert");
+  };
+}
+
+/* ---------- Ergebnis senden ---------- */
+async function sendResult() {
+  const L = S.list, pr = progress();
+  if (!S.ev.length && !S.free.length) return toast("Noch nichts gezählt");
+  if (pr.d < pr.n && !confirm(`Noch ${pr.n - pr.d} Positionen offen. Trotzdem Zwischenstand senden?\n(Du kannst später noch einmal senden.)`)) return;
+  const now = new Date();
+  const res = { t: "inventur-ergebnis", v: 1, inv: L.inv, name: L.name, person: L.person, sent: now.toISOString(), device: dev,
+    counted: pr.d, total: pr.n, events: S.ev.map(e => ({ c: e.c, k: e.k, b: e.b, m: e.m, q: e.q, r: e.r, n: e.n, at: e.at })),
+    free: S.free.map(f => ({ c: f.c, name: f.name, ref: f.ref, lager: whRef(f.wh), b: f.b, q: f.q, n: f.n, at: f.at })) };
+  const fn = `Inventur_${L.person.replace(/[^\wäöüÄÖÜß-]+/g, "_")}_${now.toISOString().slice(5, 16).replace(/[-T:]/g, "")}.json`;
+  const file = new File([JSON.stringify(res)], fn, { type: "application/json" });
+  const mark = () => { const meta = S.lists.find(l => l.id === S.cur); if (meta) { meta.sent = now.toISOString(); store.set("lists", S.lists); } renderList(); };
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: `Inventur ${L.person}`, text: `Inventur-Ergebnis ${L.person}: ${pr.d} von ${pr.n} gezählt` });
+      mark(); toast("✓ Gesendet"); return;
+    }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  // Rückfall: Datei speichern, dann selbst per Mail/Messenger verschicken
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = fn; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  mark(); alert(`Die Datei „${fn}“ wurde gespeichert (Downloads/Dateien).\nBitte per E-Mail oder Messenger an die Inventurleitung schicken.`);
+}
+
+/* ---------- Start ---------- */
+function storageOk() { try { localStorage.setItem("invapp.test", "1"); localStorage.removeItem("invapp.test"); return true; } catch (e) { return false; } }
+(async function init() {
+  if (!storageOk()) { document.body.innerHTML = `<div style="padding:30px 20px;font:17px/1.45 system-ui"><h2>Speichern nicht möglich</h2><p>Der Browser ist im <b>privaten Modus</b> oder blockiert das Speichern. Bitte den Link in einem normalen Browser-Fenster öffnen (Safari/Chrome, nicht privat) – sonst gehen Zählungen verloren.</p></div>`; return; }
+  history.replaceState({ v: "home" }, "");
+  try {
+    const r = await fromHash();
+    if (r) { S.view = { v: "list", id: r.id }; history.pushState(S.view, ""); render(); toast(r.updated ? "Liste aktualisiert – Zählungen bleiben erhalten" : "Liste geladen"); return; }
+  } catch (e) { render(); $("#msg") && ($("#msg").innerHTML = `<div class="err">${invEsc(e.message || "Link konnte nicht gelesen werden.")}</div>`); return; }
+  if (S.lists.length === 1) { S.view = { v: "list", id: S.lists[0].id }; history.pushState(S.view, ""); }
+  render();
+})();
+window.addEventListener("hashchange", async () => { try { const r = await fromHash(); if (r) { S.list = null; go({ v: "list", id: r.id }); toast("Liste geladen"); } } catch (e) { toast(e.message); } });
+</script>
+</body>
+</html>
